@@ -6,7 +6,7 @@ import requests
 from typing import List, Optional, Dict, Any
 from datetime import datetime
 from app.crawler.session_manager import SessionManager
-from app.schemas import TicketResponse, TrainInfo, SeatInfo
+from app.schemas import TicketResponse, TrainInfo, SeatInfo, TrainStationInfo
 from app.utils import get_logger
 from app.config import settings
 
@@ -33,6 +33,7 @@ class Crawler12306:
     BASE_URL = "https://kyfw.12306.cn"
     STATION_LIST_URL = "https://kyfw.12306.cn/otn/resources/js/framework/station_name.js"
     PRICE_URL = "https://kyfw.12306.cn/otn/leftTicket/queryTicketPrice"
+    TRAIN_ROUTE_URL = "https://kyfw.12306.cn/otn/czxx/queryByTrainNo"
 
     SEAT_CODE_MAP = {
         'A9': '高级软卧', 'O': '二等座', 'M': '一等座', '9': '商务座',
@@ -126,6 +127,74 @@ class Crawler12306:
     async def query_tickets(self, from_station: str, to_station: str,
                             date: str) -> List[TicketResponse]:
         return await asyncio.to_thread(self._query_tickets_sync, from_station, to_station, date)
+
+    async def query_train_stations(self, train_no: str, from_telecode: str,
+                                   to_telecode: str, date: str) -> List[TrainStationInfo]:
+        """查询车次经停站（全部站点）"""
+        return await asyncio.to_thread(
+            self._query_train_stations_sync, train_no, from_telecode, to_telecode, date)
+
+    def _query_train_stations_sync(self, train_no: str, from_telecode: str,
+                                   to_telecode: str, date: str) -> List[TrainStationInfo]:
+        try:
+            logger.info(f"Querying train stations: {train_no} on {date}")
+            params = {
+                'train_no': train_no,
+                'from_station_telecode': from_telecode,
+                'to_station_telecode': to_telecode,
+                'depart_date': date,
+            }
+            sess = self.session_manager.session
+
+            for attempt in range(2):
+                self._ensure_cookies()
+                response = sess.get(
+                    self.TRAIN_ROUTE_URL, params=params, timeout=15,
+                    headers={
+                        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
+                                      'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+                        'Referer': 'https://kyfw.12306.cn/otn/czxx/init',
+                        'Accept': 'application/json, text/javascript, */*; q=0.01',
+                        'X-Requested-With': 'XMLHttpRequest',
+                    },
+                )
+                if not response or response.status_code != 200:
+                    logger.error(f"Route query failed (attempt {attempt+1}): "
+                                 f"status {response.status_code if response else 'No response'}")
+                    return []
+                # 缺 cookie 时会返回非 JSON（HTML），清 cookie 重试一次
+                ct = response.headers.get('Content-Type', '')
+                if 'json' not in ct:
+                    logger.warning(f"Non-JSON response (attempt {attempt+1}), refreshing cookies and retrying")
+                    self.session_manager.session.cookies.clear()
+                    continue
+                break
+
+            return self._parse_train_stations(response.json())
+        except Exception as e:
+            logger.error(f"Route query error: {str(e)}")
+            return []
+
+    def _parse_train_stations(self, response_data: dict) -> List[TrainStationInfo]:
+        stations = []
+        try:
+            if (response_data.get('status') or response_data.get('success')) and response_data.get('data'):
+                for item in response_data['data'].get('data', []):
+                    try:
+                        stations.append(TrainStationInfo(
+                            station_no=int(item.get('station_no', '0')),
+                            station_name=item.get('station_name', ''),
+                            arrive_time=item.get('arrive_time', '----'),
+                            start_time=item.get('start_time', '----'),
+                            stopover_time=item.get('stopover_time', '----'),
+                        ))
+                    except (ValueError, TypeError) as e:
+                        logger.warning(f"Failed to parse station: {str(e)}")
+                        continue
+        except Exception as e:
+            logger.error(f"Error parsing train stations: {str(e)}")
+        logger.info(f"Returning {len(stations)} stations")
+        return stations
 
     def _ensure_cookies(self) -> bool:
         """确保 session 已持有 12306 cookie。

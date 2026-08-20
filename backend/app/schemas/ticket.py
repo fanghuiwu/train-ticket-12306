@@ -49,3 +49,18 @@ class TicketSearchResponse(BaseModel):
     data: Optional[List[TicketResponse]] = None
     message: Optional[str] = None
     total: int = 0
+
+
+class TrainStationInfo(BaseModel):
+    station_no: int = Field(..., description="站序（从1开始）")
+    station_name: str = Field(..., description="站名")
+    arrive_time: str = Field(..., description="到达时间，始发站为 '----'")
+    start_time: str = Field(..., description="发车时间，终到站为 '----'")
+    stopover_time: str = Field(..., description="停留时长，始发/终到为 '----'")
+
+
+class TrainRouteResponse(BaseModel):
+    success: bool
+    data: Optional[List[TrainStationInfo]] = None
+    message: Optional[str] = None
+    total: int = 0

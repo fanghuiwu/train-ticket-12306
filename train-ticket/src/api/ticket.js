@@ -8,4 +8,9 @@ export const ticketAPI = {
     }),
   // 获取车站列表
   getStations: () => apiClient.get('/tickets/stations'),
+  // 查询车次经停站（无需登录）
+  getRoute: (trainNo, fromCode, toCode, date) =>
+    apiClient.get('/tickets/route', {
+      params: { train_no: trainNo, from_station: fromCode, to_station: toCode, date },
+    }),
 }

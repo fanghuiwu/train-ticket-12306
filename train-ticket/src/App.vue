@@ -57,6 +57,13 @@ function applyFilters(f) {
   Object.assign(filters, f)
 }
 
+// 经停站里重选到达站：更新筛选并重新查询（FilterBar 输入框会自动同步）
+function onReselectArrival(station) {
+  if (!station || station === filters.to) return
+  filters.to = station
+  search()
+}
+
 // 抢票开售倒计时目标：取所有 running 任务里开售最早的那班车
 // 开售时刻 = 发车日期 - 14 天 的 10:00（见 utils/format.js 的 computeSaleTime）
 const saleTarget = ref(null)  // { iso, label, expired } 或 null
@@ -278,7 +285,9 @@ watch(currentView, (v) => { if (v === 'home') loadSaleTarget() })
             v-for="train in trains"
             :key="train.id"
             :train="train"
+            :date="filters.date"
             @grab="openGrab"
+            @reselect="onReselectArrival"
           />
         </TransitionGroup>
 
